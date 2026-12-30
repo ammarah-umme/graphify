@@ -482,6 +482,11 @@ def _collision_rank(node: dict, root: Path | None = None,
     level up (#3775/#3786). It changes no collision between two sourced
     nodes, since both sides of that key agree there.
 
+    A node marked ``metadata.graphify_reference_stub`` ranks behind an unmarked
+    record of the same id. Two slices of one file can mint that id for a
+    definition and a reference; the stub's shorter label used to win and the
+    definition was dropped (#4738).
+
     ``outranked`` (see ``_outranked_by_ast``) holds the ``(id, file)`` of non-AST
     definers that another file's AST node also defines. A doc whose own path
     prefixes a code entity's id (``pkg.md`` beside ``pkg/test_x.py``) defines it
@@ -506,6 +511,7 @@ def _collision_rank(node: dict, root: Path | None = None,
         not _defines_id(node) or key in mentions,
         key in outranked and node.get("_origin") != "ast",  # (#4859)
         not node.get("source_file"),  # a located node beats a source-less one (#4492)
+        _is_reference_stub(node),  # a marked stub loses to a real record (#4738)
         _lifecycle_penalty(rank_path),  # active paths beat archived ones (#2532)
         len(label),             # shorter, more canonical label first
         label,                  # lexical tiebreak
@@ -654,6 +660,11 @@ def _merge_missing_attributes(survivor: dict, duplicate: dict) -> dict:
         # _origin="ast" on an LLM survivor is read as an authority signal by the
         # ghost-merge (#2068) and watch deletion logic (#2091 review).
         if key == "_origin":
+            continue
+        # A reference stub must not stamp its marker onto the definition that
+        # beat it. Same-file gap-fill would otherwise copy the stub metadata
+        # onto a survivor that had none (#4738).
+        if key == "metadata" and _is_reference_stub(duplicate) and not _is_reference_stub(survivor):
             continue
         if value is None:
             continue
