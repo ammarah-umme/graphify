@@ -790,6 +790,57 @@ def test_unmarked_nested_document_collision_keeps_existing_survivor():
     ]
 
 
+def test_same_file_reference_stub_does_not_replace_definition():
+    """#4738: two slices of one file can mint the same id for a definition and a
+    reference stub. The stub's shorter label must not win, in either order, and
+    the survivor must keep the definition's label rather than the stub marker.
+    """
+    definition = {
+        "id": "rbac_role",
+        "label": "Readonly role grants get, list and watch on pods only after approval.",
+        "file_type": "code",
+        "source_file": "rbac.yaml",
+        "source_location": "rules",
+    }
+    stub = {
+        "id": "rbac_role",
+        "label": "Readonly role (reference only)",
+        "file_type": "code",
+        "source_file": "rbac.yaml",
+        "source_location": "roleRef",
+        "metadata": {"graphify_reference_stub": True},
+    }
+
+    for incoming in ([definition, stub], [stub, definition]):
+        kept, _ = deduplicate_entities(incoming, [], communities={})
+        assert [node["label"] for node in kept] == [definition["label"]]
+        assert kept[0].get("source_location") == "rules"
+        metadata = kept[0].get("metadata") or {}
+        assert metadata.get("graphify_reference_stub") is not True
+
+
+def test_same_file_reference_stubs_still_collapse():
+    """Two marked stubs of one id in one file are still one reference."""
+    first = {
+        "id": "rbac_role",
+        "label": "Readonly role (reference only)",
+        "file_type": "code",
+        "source_file": "rbac.yaml",
+        "metadata": {"graphify_reference_stub": True},
+    }
+    second = {
+        "id": "rbac_role",
+        "label": "Role ref",
+        "file_type": "code",
+        "source_file": "rbac.yaml",
+        "metadata": {"graphify_reference_stub": True},
+    }
+
+    kept, _ = deduplicate_entities([first, second], [], communities={})
+    assert len(kept) == 1
+    assert kept[0]["id"] == "rbac_role"
+
+
 def test_collision_survivor_is_order_independent():
     """#1851: definer + same-file relabel + cross-file reference. Across every
     insertion order the SAME node (source_file AND label) must survive — the
